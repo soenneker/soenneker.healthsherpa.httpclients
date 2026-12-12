@@ -14,6 +14,8 @@ namespace Soenneker.HealthSherpa.HttpClients;
 /// <inheritdoc cref="IHealthSherpaOpenApiHttpClient" />
 public sealed class HealthSherpaOpenApiHttpClient : IHealthSherpaOpenApiHttpClient
 {
+    private readonly string _httpClientCacheKey = $"{nameof(HealthSherpaOpenApiHttpClient)}:{Guid.NewGuid():N}";
+
     private readonly IHttpClientCache _httpClientCache;
     private readonly IConfiguration _config;
 
@@ -27,7 +29,7 @@ public sealed class HealthSherpaOpenApiHttpClient : IHealthSherpaOpenApiHttpClie
 
     public ValueTask<HttpClient> Get(CancellationToken cancellationToken = default)
     {
-        return _httpClientCache.Get(nameof(HealthSherpaOpenApiHttpClient), (config: _config, baseUrl: _config["HealthSherpa:ClientBaseUrl"] ?? _prodBaseUrl), static state =>
+        return _httpClientCache.Get(_httpClientCacheKey, (config: _config, baseUrl: _config["HealthSherpa:ClientBaseUrl"] ?? _prodBaseUrl), static state =>
         {
             var apiKey = state.config.GetStringStrict("HealthSherpa:ApiKey");
             string authHeaderName = state.config["HealthSherpa:AuthHeaderName"] ?? "x-api-key";
@@ -47,11 +49,11 @@ public sealed class HealthSherpaOpenApiHttpClient : IHealthSherpaOpenApiHttpClie
 
     public void Dispose()
     {
-        _httpClientCache.RemoveSync(nameof(HealthSherpaOpenApiHttpClient));
+        _httpClientCache.RemoveSync(_httpClientCacheKey);
     }
 
     public ValueTask DisposeAsync()
     {
-        return _httpClientCache.Remove(nameof(HealthSherpaOpenApiHttpClient));
+        return _httpClientCache.Remove(_httpClientCacheKey);
     }
 }
