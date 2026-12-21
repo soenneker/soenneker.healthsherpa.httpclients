@@ -14,12 +14,17 @@ namespace Soenneker.HealthSherpa.HttpClients;
 /// <inheritdoc cref="IHealthSherpaOpenApiHttpClient" />
 public sealed class HealthSherpaOpenApiHttpClient : IHealthSherpaOpenApiHttpClient
 {
-    private readonly string _httpClientCacheKey = $"{nameof(HealthSherpaOpenApiHttpClient)}:{Guid.NewGuid():N}";
+    private const string _cacheKeyPrefix = nameof(HealthSherpaOpenApiHttpClient) + ":";
+    private readonly string _httpClientCacheKey = string.Create(_cacheKeyPrefix.Length + 32, Guid.NewGuid(), static (buffer, id) =>
+    {
+        _cacheKeyPrefix.AsSpan().CopyTo(buffer);
+        id.TryFormat(buffer[_cacheKeyPrefix.Length..], out _, "N");
+    });
 
     private readonly IHttpClientCache _httpClientCache;
     private readonly IConfiguration _config;
 
-    private const string _prodBaseUrl = "https://api.one.healthsherpa.com";
+    private static readonly Uri _prodBaseAddress = new("https://api.one.healthsherpa.com");
 
     public HealthSherpaOpenApiHttpClient(IHttpClientCache httpClientCache, IConfiguration config)
     {
@@ -29,16 +34,17 @@ public sealed class HealthSherpaOpenApiHttpClient : IHealthSherpaOpenApiHttpClie
 
     public ValueTask<HttpClient> Get(CancellationToken cancellationToken = default)
     {
-        return _httpClientCache.Get(_httpClientCacheKey, (config: _config, baseUrl: _config["HealthSherpa:ClientBaseUrl"] ?? _prodBaseUrl), static state =>
+        return _httpClientCache.Get(_httpClientCacheKey, _config, static config =>
         {
-            var apiKey = state.config.GetStringStrict("HealthSherpa:ApiKey");
-            string authHeaderName = state.config["HealthSherpa:AuthHeaderName"] ?? "x-api-key";
-            string authHeaderValueTemplate = state.config["HealthSherpa:AuthHeaderValueTemplate"] ?? "{token}";
-            string authHeaderValue = authHeaderValueTemplate.Replace("{token}", apiKey, StringComparison.Ordinal);
+            string? baseUrl = config["HealthSherpa:ClientBaseUrl"];
+            var apiKey = config.GetStringStrict("HealthSherpa:ApiKey");
+            string authHeaderName = config["HealthSherpa:AuthHeaderName"] ?? "x-api-key";
+            string? template = config["HealthSherpa:AuthHeaderValueTemplate"];
+            string authHeaderValue = template is null ? apiKey : template.Replace("{token}", apiKey, StringComparison.Ordinal);
 
             return new HttpClientOptions
             {
-                BaseAddress = new Uri(state.baseUrl),
+                BaseAddress = baseUrl is null ? _prodBaseAddress : new Uri(baseUrl),
                 DefaultRequestHeaders = new Dictionary<string, string>
                 {
                     {authHeaderName, authHeaderValue},
